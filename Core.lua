@@ -1,0 +1,197 @@
+-- Core: saved variables, events, helpers, slash command.
+local ADDON, ns = ...
+local L = ns.L
+
+ns.CALLER_ID = "ForeverCraftProfit"
+
+local getMeta = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
+ns.VERSION = (getMeta and getMeta(ADDON, "Version")) or "2.0.0"
+
+local DB_VERSION = 2
+
+-- Account-wide; recipes are keyed per character inside `chars`.
+local DEFAULTS = {
+  version = DB_VERSION,
+  sortKey = "best",
+  sortAsc = false,
+  hideNoProfit = false,     -- hide rows whose best profit is <= 0
+  minimap = {},             -- LibDBIcon position
+  chars = {},               -- ["Name-Realm"] = { professions = { [name] = { recipes = {...} } } }
+}
+
+local function CopyDefaults(src, dst)
+  for k, v in pairs(src) do
+    if type(v) == "table" then
+      if type(dst[k]) ~= "table" then dst[k] = {} end
+      CopyDefaults(v, dst[k])
+    elseif dst[k] == nil then
+      dst[k] = v
+    end
+  end
+end
+
+-- v1 kept settings and price history; v2 has neither. Cached recipes keep their shape.
+local function Migrate(db)
+  if db.version == DB_VERSION then return end
+  local chars = db.chars
+  wipe(db)
+  db.chars = type(chars) == "table" and chars or nil
+  db.version = DB_VERSION
+end
+
+-- Output -----------------------------------------------------------------
+
+function ns.Print(msg)
+  DEFAULT_CHAT_FRAME:AddMessage("|cff33ff99Forever Craft Profit|r: " .. tostring(msg))
+end
+
+-- Money as "12g 05s 30c" with coloured unit letters.
+function ns.FormatMoney(copper)
+  if copper == nil then return "--" end
+  local neg = copper < 0
+  copper = math.floor(math.abs(copper) + 0.5)
+  local g = math.floor(copper / 10000)
+  local s = math.floor((copper % 10000) / 100)
+  local c = copper % 100
+  local out
+  if g > 0 then
+    out = string.format("%d|cffffd700g|r %02d|cffc7c7cfs|r %02d|cffeda55fc|r", g, s, c)
+  elseif s > 0 then
+    out = string.format("%d|cffc7c7cfs|r %02d|cffeda55fc|r", s, c)
+  else
+    out = string.format("%d|cffeda55fc|r", c)
+  end
+  return (neg and "-" or "") .. out
+end
+
+function ns.FormatAge(seconds)
+  if not seconds then return "?" end
+  if seconds < 3600 then return string.format(L["%d min"], math.floor(seconds / 60)) end
+  if seconds < 86400 then return string.format(L["%d h"], math.floor(seconds / 3600)) end
+  return string.format(L["%d d"], math.floor(seconds / 86400))
+end
+
+-- Remaining time as "2d 3h", "3h 20m" or "12m".
+function ns.FormatDuration(seconds)
+  seconds = math.max(0, math.floor(seconds))
+  local d = math.floor(seconds / 86400)
+  local h = math.floor((seconds % 86400) / 3600)
+  local m = math.floor((seconds % 3600) / 60)
+  if d > 0 then return string.format(L["%dd %dh"], d, h) end
+  if h > 0 then return string.format(L["%dh %dm"], h, m) end
+  return string.format(L["%dm"], math.max(1, m))
+end
+
+-- Character ----------------------------------------------------------------
+
+function ns.CharKey()
+  local realm = (GetNormalizedRealmName and GetNormalizedRealmName()) or GetRealmName() or "?"
+  return (UnitName("player") or "?") .. "-" .. realm
+end
+
+function ns.GetChar()
+  local key = ns.CharKey()
+  local char = ns.db.chars[key]
+  if not char then
+    char = { professions = {} }
+    ns.db.chars[key] = char
+  end
+  char.professions = char.professions or {}
+  return char
+end
+
+-- Items ------------------------------------------------------------------
+
+local GetItemInfoFn = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+local RequestItemFn = C_Item and C_Item.RequestLoadItemDataByID
+
+-- name, link, icon, vendorSellPrice, stackCount
+function ns.ItemInfo(itemID)
+  if not itemID then return nil end
+  local name, link, _, _, _, _, _, stack, _, icon, sell = GetItemInfoFn(itemID)
+  if not name and RequestItemFn then pcall(RequestItemFn, itemID) end
+  if not icon then
+    local iconFn = (C_Item and C_Item.GetItemIconByID) or GetItemIcon
+    if iconFn then icon = iconFn(itemID) end
+  end
+  return name, link, icon, sell, stack
+end
+
+function ns.ItemName(itemID)
+  local name = ns.ItemInfo(itemID)
+  return name or ("item:" .. tostring(itemID))
+end
+
+function ns.ItemIDFromLink(link)
+  if type(link) ~= "string" then return nil end
+  return tonumber(link:match("|Hitem:(%d+)") or link:match("^item:(%d+)"))
+end
+
+-- Timers -----------------------------------------------------------------
+
+local pending = {}
+-- Runs fn once, `delay` seconds after the first call; calls in between are merged.
+function ns.Debounce(key, delay, fn)
+  if pending[key] then return end
+  pending[key] = true
+  C_Timer.After(delay, function()
+    pending[key] = nil
+    fn()
+  end)
+end
+
+-- Events -----------------------------------------------------------------
+
+local eventFrame = CreateFrame("Frame")
+local handlers = {}
+
+-- Registers safely: some clients raise an error for unknown events.
+function ns.On(event, fn)
+  if not handlers[event] then
+    local ok = pcall(eventFrame.RegisterEvent, eventFrame, event)
+    if not ok then return false end
+    handlers[event] = {}
+  end
+  table.insert(handlers[event], fn)
+  return true
+end
+
+eventFrame:SetScript("OnEvent", function(_, event, ...)
+  local list = handlers[event]
+  if not list then return end
+  for _, fn in ipairs(list) do
+    local ok, err = pcall(fn, event, ...)
+    if not ok then geterrorhandler()(err) end
+  end
+end)
+
+ns.On("ADDON_LOADED", function(_, name)
+  if name ~= ADDON then return end
+  ForeverCraftProfitDB = ForeverCraftProfitDB or {}
+  Migrate(ForeverCraftProfitDB)
+  CopyDefaults(DEFAULTS, ForeverCraftProfitDB)
+  ns.db = ForeverCraftProfitDB
+end)
+
+ns.On("PLAYER_LOGIN", function()
+  ns.Scanner:UpdateProfessions()
+  ns.Prices:RegisterAuctionatorCallback()
+  ns.Minimap:Init()
+end)
+
+-- Slash command ----------------------------------------------------------
+
+SLASH_FOREVERCRAFTPROFIT1 = "/fcp"
+SLASH_FOREVERCRAFTPROFIT2 = "/craftprofit"
+SlashCmdList.FOREVERCRAFTPROFIT = function(msg)
+  local cmd = ((msg or ""):match("^%s*(%S*)") or ""):lower()
+  if cmd == "" then
+    ns.UI:Toggle()
+  elseif cmd == "scan" then
+    ns.Scanner:ScanOpen()
+  else
+    ns.Print(L["Commands:"])
+    print("  /fcp  -  " .. L["open or close the window"])
+    print("  /fcp scan  -  " .. L["re-read the open profession window"])
+  end
+end

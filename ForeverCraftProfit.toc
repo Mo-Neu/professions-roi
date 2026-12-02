@@ -1,0 +1,21 @@
+## Interface: 16001
+## Title: Forever Craft Profit
+## Notes: Profit and ROI for your learned recipes, priced with Auctionator.
+## Notes-deDE: Gewinn und ROI deiner erlernten Rezepte mit Auctionator-Preisen.
+## Author: Moritz Neumaier
+## Version: 2.0.0
+## Dependencies: Auctionator
+## SavedVariables: ForeverCraftProfitDB
+## IconTexture: Interface\Icons\INV_Misc_Coin_02
+
+Libs\LibStub.lua
+Libs\CallbackHandler-1.0.lua
+Libs\LibDataBroker-1.1.lua
+Libs\LibDBIcon-1.0.lua
+
+Locale.lua
+Core.lua
+Prices.lua
+Scanner.lua
+UI.lua
+Minimap.lua
