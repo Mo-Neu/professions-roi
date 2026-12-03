@@ -1,6 +1,6 @@
 # Forever Craft Profit
 
-WoW Forever addon (client 1.60.1, interface 16001). Shows profit and ROI of the current character's learned recipes, priced with Auctionator.
+WoW Forever addon (client 1.60.1, interface 16001). Shows profit and ROI of the current character's profession recipes, learned or not yet learned, priced with Auctionator.
 
 ## Install
 
@@ -15,12 +15,15 @@ WoW Forever addon (client 1.60.1, interface 16001). Shows profit and ROI of the 
    - Why: the game exposes recipes only while that window is open.
    - Check: the profession appears as a tab at the bottom of the window.
    - Reopening a window re-reads it and replaces that profession's list.
+   - Unlearned recipes of a profession come from the bundled recipe catalog once the profession is scanned.
 2. Run an Auctionator full scan, or search your materials and products.
    - Check: the footer shows "Last full scan: …" and rows show cost and profit.
 3. Click a column header to sort. Click it again to reverse. Default: **Best**, highest first.
 
 ## Columns
 
+- **Skill**: skill level needed to learn the recipe. Empty when the game data has none (most trainer recipes).
+- **Source**: `Trainer` or `Recipe item` (vendor, drop or quest are not told apart).
 - **Cost**: reagent cost per craft. Each reagent uses the cheaper source: auction house or vendor (Auctionator's merchant cache). `*` = a reagent has no price.
 - **AH profit**: Auctionator lowest buyout × average output − AH fees − cost. AH fees (5% cut + lost deposits, see Fee model) are in the row tooltip.
 - **Vendor profit**: vendor sell price × average output − cost.
@@ -32,6 +35,7 @@ WoW Forever addon (client 1.60.1, interface 16001). Shows profit and ROI of the 
 Hover a row for the full breakdown. Shift-click links the crafted item.
 
 - **Tabs** show each profession with its skill level, e.g. `Tailoring (225/300)`.
+- **Learned only** (footer, default on, saved): off adds the unlearned recipes of every scanned profession. Unlearned rows have a grey name, a red Skill when above your current skill, no arrow button, and a tooltip line with the required skill and source.
 - **Hide unprofitable** (footer, default off) hides recipes whose best profit is 0 or less. Recipes with unknown profit stay visible.
 - **Cooldowns** (e.g. Mooncloth, transmutes): the recipe name turns red and shows the remaining time. Read from the profession window and the recipe's spell cooldown; refreshed every 30 s.
 
@@ -54,6 +58,8 @@ Hover a row for the full breakdown. Shift-click links the crafted item.
 
 - Untested in game. Report Lua errors with BugSack or `/console scriptErrors 1`.
 - Only recipes that create an item are listed. Enchants on gear are skipped.
+- The recipe catalog (`Data/Recipes.lua`) comes from client data of build 1.60.1.71139. Recipes the server adds without client data are missing from it; learned ones still show. After a client patch, regenerate it: export the DB2 tables listed in `tools/gen-recipes.js` as CSV (e.g. from wago.tools) and run `node tools/gen-recipes.js <csv-dir>`.
+- Source shows only Trainer / Recipe item. Trainer skill requirements are server-side, so Skill is usually empty for trainer recipes.
 - Crafted intermediates (e.g. bars used in another recipe) are priced at AH or vendor price, not at their own craft cost.
 - Stale Auctionator prices are used as-is.
 - Auction quantity is not known; a high AH profit says nothing about how fast it sells.

@@ -290,6 +290,121 @@ function Scanner:ScanOpen()
   self:ScanCraft()
 end
 
+-- Recipe catalog ------------------------------------------------------------------
+-- Matches scanned professions against ns.RecipeData (Data/Recipes.lua) to find
+-- learned catalog recipes and the unlearned rest.
+
+local byName, byLine
+local matchCache = setmetatable({}, { __mode = "k" }) -- keyed by prof.recipes (replaced on each scan)
+local recipeCache = {}                                 -- spellID -> recipe-shaped table
+
+-- Localized profession name -> skillLineID, and skillLineID -> sorted spell IDs.
+local function CatalogIndex()
+  if byName then return byName, byLine end
+  byName, byLine = {}, {}
+  local data = ns.RecipeData
+  if not data then return byName, byLine end
+  local locale = GetLocale()
+  for id, names in pairs(data.professions) do
+    if names[locale] then byName[names[locale]] = id end
+    if names.enUS and not byName[names.enUS] then byName[names.enUS] = id end
+  end
+  for spellID, entry in pairs(data.recipes) do
+    local list = byLine[entry.p]
+    if not list then list = {} byLine[entry.p] = list end
+    table.insert(list, spellID)
+  end
+  for _, list in pairs(byLine) do table.sort(list) end
+  return byName, byLine
+end
+
+-- Skill line of a scanned profession: by name, else from any learned recipe in the catalog.
+function Scanner:GetSkillLine(profName, prof)
+  local names = CatalogIndex()
+  if names[profName] then return names[profName] end
+  local recipes = ns.RecipeData and ns.RecipeData.recipes
+  if not (recipes and prof and prof.recipes) then return nil end
+  for _, rec in pairs(prof.recipes) do
+    local entry = rec.spellID and recipes[rec.spellID]
+    if entry then return entry.p end
+  end
+  return nil
+end
+
+-- Matches a scanned profession to the catalog. Returns
+--   learned   : [rec.id] = catalog entry, for scanned recipes found in the catalog
+--   unlearned : array of catalog spell IDs not learned
+-- Learned = same spell ID, or same output item when the scan has no spell ID (craft window).
+function Scanner:MatchCatalog(profName, prof)
+  local empty = { learned = {}, unlearned = {} }
+  local data = ns.RecipeData
+  if not (data and prof and prof.recipes) then return empty end
+  local cached = matchCache[prof.recipes]
+  if cached then return cached end
+
+  local _, lines = CatalogIndex()
+  local result = { learned = {}, unlearned = {} }
+  local learnedSpells, byOutput = {}, {}
+  for _, rec in pairs(prof.recipes) do
+    local entry = rec.spellID and data.recipes[rec.spellID]
+    if entry then
+      result.learned[rec.id] = entry
+      learnedSpells[rec.spellID] = true
+    elseif not rec.spellID and rec.outputID then
+      byOutput[rec.outputID] = byOutput[rec.outputID] or {}
+      table.insert(byOutput[rec.outputID], rec)
+    end
+  end
+
+  local line = self:GetSkillLine(profName, prof)
+  for _, spellID in ipairs(line and lines[line] or {}) do
+    if not learnedSpells[spellID] then
+      local entry = data.recipes[spellID]
+      local recs = byOutput[entry.out]
+      if recs then
+        for _, rec in ipairs(recs) do result.learned[rec.id] = result.learned[rec.id] or entry end
+      else
+        table.insert(result.unlearned, spellID)
+      end
+    end
+  end
+  matchCache[prof.recipes] = result
+  return result
+end
+
+local GetSpellNameFn = (C_Spell and C_Spell.GetSpellName) or GetSpellInfo
+
+-- Recipe-shaped table for an unlearned catalog recipe (see Prices:Evaluate), cached per spell ID.
+-- Name and icon are read at runtime so they follow the client language.
+function Scanner:GetCatalogRecipe(spellID)
+  local entry = ns.RecipeData and ns.RecipeData.recipes[spellID]
+  if not entry then return nil end
+  local rec = recipeCache[spellID]
+  if not rec then
+    rec = {
+      id = spellID,
+      spellID = spellID,
+      outputID = entry.out,
+      qtyMin = entry.qmin or 1,
+      qtyMax = entry.qmax or entry.qmin or 1,
+      reagents = {},
+      unlearned = true,
+    }
+    local r = entry.r or {}
+    for i = 1, #r - 1, 2 do table.insert(rec.reagents, { itemID = r[i], count = r[i + 1] }) end
+    recipeCache[spellID] = rec
+  end
+  if not rec.name then
+    local spellName = GetSpellNameFn and GetSpellNameFn(spellID)
+    rec.name = spellName or ns.ItemInfo(entry.out)
+  end
+  if not rec.icon then
+    local _, _, icon = ns.ItemInfo(entry.out)
+    rec.icon = icon
+  end
+  return rec
+end
+
 -- Cooldowns -----------------------------------------------------------------------
 
 local function SpellCooldown(spellID)

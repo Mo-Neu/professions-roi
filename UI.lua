@@ -9,7 +9,9 @@ local ROW_HEIGHT = 22
 local NUM_ROWS = 18
 local COLUMNS = {
   { key = "name",         label = L["Recipe"],        width = 240, justify = "LEFT" },
-  { key = "cost",         label = L["Cost"],          width = 92 },
+  { key = "skill",        label = L["Skill"],         width = 50 },
+  { key = "source",       label = L["Source"],        width = 84, justify = "LEFT" },
+  { key = "cost",        label = L["Cost"],          width = 92 },
   { key = "ahProfit",     label = L["AH profit"],     width = 104 },
   { key = "vendorProfit", label = L["Vendor profit"], width = 116 },
   { key = "best",         label = L["Best"],          width = 140 },
@@ -54,6 +56,12 @@ local function SourceTag(source)
   if source == "vendor" then return L["Vendor"] end
   if source == "auction" then return L["AH"] end
   return L["no price"]
+end
+
+local function SourceLabel(src)
+  if src == "trainer" then return L["Trainer"] end
+  if src == "item" then return L["Recipe item"] end
+  return nil
 end
 
 local function SetSignedColor(fs, value)
@@ -172,28 +180,39 @@ local function Tooltip(frame, title, text)
   frame:SetScript("OnLeave", GameTooltip_Hide)
 end
 
--- Footer: profit filter, AH loss settings, status.
-function UI:BuildFooter(f)
+-- Footer checkbox bound to a boolean in ns.db. Returns the button and its label.
+local function FooterCheck(f, dbKey, text, tip)
   local db = ns.db
-
   local check = SafeCreate("CheckButton", nil, f, { "UICheckButtonTemplate", "OptionsCheckButtonTemplate" })
   check:SetSize(24, 24)
-  check:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 8, 3)
   local label = check.text or check.Text
   if not label then
     label = check:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
     label:SetPoint("LEFT", check, "RIGHT", 2, 1)
   end
   label:SetFontObject("GameFontNormalSmall")
-  label:SetText(L["Hide unprofitable"])
-  check:SetChecked(db.hideNoProfit)
+  label:SetText(text)
+  check:SetChecked(db[dbKey])
   check:SetScript("OnClick", function(self)
-    db.hideNoProfit = self:GetChecked() and true or false
+    db[dbKey] = self:GetChecked() and true or false
     UI.offset = 0
     UI:Refresh()
   end)
-  Tooltip(check, L["Hide unprofitable"],
+  Tooltip(check, text, tip)
+  return check, label
+end
+
+-- Footer: recipe filters, AH loss settings, status.
+function UI:BuildFooter(f)
+  local db = ns.db
+
+  local learned, learnedLabel = FooterCheck(f, "learnedOnly", L["Learned only"],
+    L["Lists only recipes you know. Uncheck to add the unlearned recipes of your scanned professions."])
+  learned:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 8, 3)
+
+  local check, label = FooterCheck(f, "hideNoProfit", L["Hide unprofitable"],
     L["Hides recipes whose best profit is zero or negative. Recipes with unknown profit stay visible."])
+  check:SetPoint("LEFT", learnedLabel, "RIGHT", 12, -1)
 
   -- Auction duration: cycles 2 / 8 / 24 h. Until set, follows Auctionator's default.
   local duration = SafeCreate("Button", nil, f, { "UIPanelButtonTemplate" })
@@ -346,9 +365,14 @@ local function CreateRow(parent, index)
       row.openButton = btn
     else
       local fs = row:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-      fs:SetPoint("RIGHT", row, "LEFT", x + col.width - 8, 0)
+      if col.justify == "LEFT" then
+        fs:SetPoint("LEFT", row, "LEFT", x + 8, 0)
+        fs:SetJustifyH("LEFT")
+      else
+        fs:SetPoint("RIGHT", row, "LEFT", x + col.width - 8, 0)
+        fs:SetJustifyH("RIGHT")
+      end
       fs:SetWidth(col.width - 10)
-      fs:SetJustifyH("RIGHT")
       fs:SetWordWrap(false)
       row.cells[col.key] = fs
     end
@@ -485,23 +509,42 @@ function UI:SetSort(key)
     db.sortAsc = not db.sortAsc
   else
     db.sortKey = key
-    db.sortAsc = (key == "name") -- text ascending, numbers descending
+    db.sortAsc = (key == "name" or key == "source") -- text ascending, numbers descending
   end
   self:Refresh()
 end
 
-function UI:BuildRows()
+-- Evaluates a recipe and adds it as a row unless filtered out.
+function UI:AddRow(rec, profName, prof, entry)
   local search = self.searchText or ""
+  if search ~= "" and not (rec.name or ""):lower():find(search, 1, true) then return end
+  local row = ns.Prices:Evaluate(rec)
+  if ns.db.hideNoProfit and row.best and row.best <= 0 then return end
+  row.profession = profName
+  row.profSkill = prof.skill
+  row.unlearned = rec.unlearned
+  if entry then
+    row.skill = entry.skill
+    row.src = entry.src
+    row.srcItem = entry.item
+    row.source = SourceLabel(entry.src)
+  end
+  table.insert(self.rows, row)
+end
+
+function UI:BuildRows()
   wipe(self.rows)
+  local showUnlearned = not ns.db.learnedOnly
   for profName, prof in pairs(ns.GetChar().professions) do
     if prof.recipes and (not self.profession or self.profession == profName) then
+      local match = ns.Scanner:MatchCatalog(profName, prof)
       for _, rec in pairs(prof.recipes) do
-        if search == "" or (rec.name or ""):lower():find(search, 1, true) then
-          local row = ns.Prices:Evaluate(rec)
-          row.profession = profName
-          if not (ns.db.hideNoProfit and row.best and row.best <= 0) then
-            table.insert(self.rows, row)
-          end
+        self:AddRow(rec, profName, prof, match.learned[rec.id])
+      end
+      if showUnlearned then
+        for _, spellID in ipairs(match.unlearned) do
+          local rec = ns.Scanner:GetCatalogRecipe(spellID)
+          if rec then self:AddRow(rec, profName, prof, ns.RecipeData.recipes[spellID]) end
         end
       end
     end
@@ -513,6 +556,8 @@ function UI:BuildRows()
     local va, vb
     if key == "name" then
       va, vb = (a.name or ""):lower(), (b.name or ""):lower()
+    elseif key == "source" then
+      va, vb = a.source and a.source:lower(), b.source and b.source:lower()
     else
       va, vb = a[key], b[key]
     end
@@ -568,14 +613,27 @@ function UI:RenderRows()
       local name = data.name
       if data.qty and data.qty ~= 1 then name = name .. string.format(" |cff808080x%g|r", data.qty) end
       local c = row.cells
-      local cd = ns.Scanner:GetCooldownRemaining(data.recipe)
+      local cd = not data.unlearned and ns.Scanner:GetCooldownRemaining(data.recipe)
       if cd then
         c.name:SetText(name .. "  |cffff8080" .. ns.FormatDuration(cd) .. "|r")
         c.name:SetTextColor(1, 0.3, 0.3)
+      elseif data.unlearned then
+        c.name:SetText(name)
+        c.name:SetTextColor(0.5, 0.5, 0.5)
       else
         c.name:SetText(name)
         c.name:SetTextColor(1, 1, 1)
       end
+      if data.unlearned then row.openButton:Hide() else row.openButton:Show() end
+
+      c.skill:SetText(data.skill and tostring(data.skill) or "")
+      if data.unlearned and data.skill and data.profSkill and data.skill > data.profSkill then
+        c.skill:SetTextColor(1, 0.3, 0.3)
+      else
+        c.skill:SetTextColor(1, 1, 1)
+      end
+      c.source:SetText(data.source or "")
+      c.source:SetTextColor(0.8, 0.8, 0.8)
 
       c.cost:SetText(ns.FormatMoney(data.cost) .. (data.costComplete and "" or "|cffff5050*|r"))
       if data.costComplete then c.cost:SetTextColor(1, 1, 1) else c.cost:SetTextColor(0.6, 0.6, 0.6) end
@@ -605,7 +663,7 @@ function UI:RenderRows()
     if #ns.Scanner:GetScannedProfessionNames() > 0 then
       self.emptyText:SetText(L["No recipe matches the filters."])
     else
-      self.emptyText:SetText(L["Open each profession window once. The addon reads your learned recipes from there."])
+      self.emptyText:SetText(L["Open each profession window once. The addon then lists its recipes, learned and unlearned."])
     end
     self.emptyText:Show()
   else
@@ -619,7 +677,16 @@ function UI:ShowRowTooltip(row)
   GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
   GameTooltip:AddLine(data.name, 1, 0.82, 0)
   GameTooltip:AddLine(data.profession, 0.7, 0.7, 0.7)
-  local cd = ns.Scanner:GetCooldownRemaining(data.recipe)
+  if data.unlearned then
+    GameTooltip:AddLine(L["Not learned"], 1, 0.3, 0.3)
+    local from = data.src == "item" and data.srcItem and ns.ItemName(data.srcItem) or data.source or "?"
+    if data.skill then
+      GameTooltip:AddLine(string.format(L["Learnable at %d (%s)"], data.skill, from), 0.8, 0.8, 0.8)
+    else
+      GameTooltip:AddLine(string.format(L["Learnable from %s"], from), 0.8, 0.8, 0.8)
+    end
+  end
+  local cd = not data.unlearned and ns.Scanner:GetCooldownRemaining(data.recipe)
   if cd then
     GameTooltip:AddLine(string.format(L["Cooldown: %s"], ns.FormatDuration(cd)), 1, 0.3, 0.3)
   end

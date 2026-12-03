@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: Forever Craft Profit
-## Notes: Profit and ROI for your learned recipes, priced with Auctionator.
-## Notes-deDE: Gewinn und ROI deiner erlernten Rezepte mit Auctionator-Preisen.
+## Notes: Profit and ROI for your profession recipes, learned or not, priced with Auctionator.
+## Notes-deDE: Gewinn und ROI deiner Berufsrezepte, erlernt oder nicht, mit Auctionator-Preisen.
 ## Author: Moritz Neumaier
 ## Version: 2.0.0
 ## Dependencies: Auctionator
@@ -14,6 +14,7 @@ Libs\LibDataBroker-1.1.lua
 Libs\LibDBIcon-1.0.lua
 
 Locale.lua
+Data\Recipes.lua
 Core.lua
 Prices.lua
 Scanner.lua

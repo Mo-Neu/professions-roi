@@ -15,6 +15,7 @@ local DEFAULTS = {
   sortKey = "best",
   sortAsc = false,
   hideNoProfit = false,     -- hide rows whose best profit is <= 0
+  learnedOnly = true,       -- list only learned recipes; off adds unlearned catalog recipes
   minimap = {},             -- LibDBIcon position
   chars = {},               -- ["Name-Realm"] = { professions = { [name] = { recipes = {...} } } }
 }
