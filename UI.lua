@@ -19,6 +19,16 @@ local COLUMNS = {
   { key = "open",         label = "",                 width = 32, nosort = true },
 }
 local COOLDOWN_REFRESH = 30 -- seconds between cooldown text updates
+-- Skill-up chevron. Classic trade skill UI only colours names, so a generic arrow is turned up and tinted.
+local CHEVRON_TEXTURE = "Interface\\ChatFrame\\ChatFrameExpandArrow"
+local CHEVRON_SIZE = 12
+-- Colours per difficulty; the client's TradeSkillTypeColor wins when present. Grey/unknown: none.
+local SKILLUP_COLORS = {
+  optimal = { 1, 0.5, 0.25 },
+  medium = { 1, 1, 0 },
+  easy = { 0.25, 0.75, 0.25 },
+}
+local SKILLUP_LABELS = { optimal = L["high"], medium = L["medium"], easy = L["low"] }
 local LIST_WIDTH = 0
 for _, col in ipairs(COLUMNS) do LIST_WIDTH = LIST_WIDTH + col.width end
 
@@ -73,6 +83,15 @@ end
 local function Money(v)
   if v == nil then return "?" end
   return ns.FormatMoney(v)
+end
+
+-- r, g, b of a skill-up difficulty, or nil for grey/unknown.
+local function SkillUpColor(difficulty)
+  local c = difficulty and SKILLUP_COLORS[difficulty]
+  if not c then return nil end
+  local client = TradeSkillTypeColor and TradeSkillTypeColor[difficulty]
+  if client and client.r then return client.r, client.g, client.b end
+  return c[1], c[2], c[3]
 end
 
 -- Shared with Detail.lua.
@@ -320,10 +339,14 @@ function UI:BuildFooter(f)
     L["Hides recipes whose best profit is zero or negative. Recipes with unknown profit stay visible."])
   check:SetPoint("LEFT", learnedLabel, "RIGHT", 12, -1)
 
+  local skillUps, skillUpsLabel = FooterCheck(f, "skillUpsOnly", L["Skill-ups only"],
+    L["Lists only recipes your logged-in character knows that still give skill points (orange, yellow or green). Open the profession window to update them."])
+  skillUps:SetPoint("LEFT", label, "RIGHT", 12, -1)
+
   -- Auction duration: cycles 2 / 8 / 24 h. Until set, follows Auctionator's default.
   local duration = SafeCreate("Button", nil, f, { "UIPanelButtonTemplate" })
   duration:SetSize(96, 20)
-  duration:SetPoint("LEFT", label, "RIGHT", 20, 0)
+  duration:SetPoint("LEFT", skillUpsLabel, "RIGHT", 20, 0)
   duration:SetScript("OnClick", function()
     local list, current = ns.Prices.DURATIONS, ns.Prices:GetDuration()
     local nextIndex = 1
@@ -435,9 +458,18 @@ local function CreateRow(parent, index)
       icon:SetSize(18, 18)
       icon:SetPoint("LEFT", row, "LEFT", x + 4, 0)
       row.icon = icon
+      local chevron = row:CreateTexture(nil, "ARTWORK")
+      chevron:SetTexture(CHEVRON_TEXTURE)
+      chevron:SetTexCoord(1, 0, 0, 0, 1, 1, 0, 1) -- rotate 90° CCW: right-pointing arrow points up
+      chevron:SetSize(CHEVRON_SIZE, CHEVRON_SIZE)
+      chevron:SetPoint("LEFT", icon, "RIGHT", 3, 0)
+      if chevron.SetDesaturated then chevron:SetDesaturated(true) end -- so the tint shows true colour
+      chevron:Hide()
+      row.chevron = chevron
+      row.nameWidth = col.width - 32
       local fs = row:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
       fs:SetPoint("LEFT", icon, "RIGHT", 5, 0)
-      fs:SetWidth(col.width - 32)
+      fs:SetWidth(row.nameWidth)
       fs:SetJustifyH("LEFT")
       fs:SetWordWrap(false)
       row.cells.name = fs
@@ -637,6 +669,7 @@ function UI:AddRow(rec, profName, prof, entry)
   local own = not rec.unlearned and self.ownProfs[profName]
   row.own = own and own.recipes and own.recipes[rec.id] or nil
   row.knownBy = prof.knownBy and prof.knownBy[rec.id]
+  if ns.db.skillUpsOnly and not (row.own and SkillUpColor(row.own.difficulty)) then return end
   if entry then
     row.skill = entry.skill
     row.src = entry.src
@@ -731,6 +764,19 @@ function UI:RenderRows()
       local name = data.name
       if data.qty and data.qty ~= 1 then name = name .. string.format(" |cff808080x%g|r", data.qty) end
       local c = row.cells
+      -- Chevron from the logged-in character's recipe only; the name shifts only when it shows.
+      local r, g, b = SkillUpColor(data.own and data.own.difficulty)
+      c.name:ClearAllPoints()
+      if r then
+        row.chevron:SetVertexColor(r, g, b)
+        row.chevron:Show()
+        c.name:SetPoint("LEFT", row.chevron, "RIGHT", 2, 0)
+        c.name:SetWidth(row.nameWidth - CHEVRON_SIZE - 2)
+      else
+        row.chevron:Hide()
+        c.name:SetPoint("LEFT", row.icon, "RIGHT", 5, 0)
+        c.name:SetWidth(row.nameWidth)
+      end
       local cd = data.own and ns.Scanner:GetCooldownRemaining(data.own)
       if cd then
         c.name:SetText(name .. "  |cffff8080" .. ns.FormatDuration(cd) .. "|r")
@@ -803,6 +849,11 @@ function UI:ShowRowTooltip(row)
     else
       GameTooltip:AddLine(string.format(L["Learnable from %s"], from), 0.8, 0.8, 0.8)
     end
+  end
+  local difficulty = data.own and data.own.difficulty
+  local sr, sg, sb = SkillUpColor(difficulty)
+  if sr then
+    GameTooltip:AddLine(string.format(L["Skill-up: %s"], SKILLUP_LABELS[difficulty]), sr, sg, sb)
   end
   if data.knownBy then
     GameTooltip:AddLine(string.format(L["Known by: %s"], table.concat(data.knownBy, ", ")), 0.7, 0.85, 1, true)

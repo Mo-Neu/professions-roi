@@ -16,6 +16,7 @@ local DEFAULTS = {
   sortAsc = false,
   hideNoProfit = false,     -- hide rows whose best profit is <= 0
   learnedOnly = true,       -- list only learned recipes; off adds unlearned catalog recipes
+  skillUpsOnly = false,     -- list only the logged-in character's orange/yellow/green recipes
   minimap = {},             -- LibDBIcon position
   chars = {},               -- [guid] = { name, realm, faction, professions = { [name] = { recipes = {...} } } }
   listings = {},            -- ["Realm-Faction"] = { [itemID] = { time, levels } }, see Market.lua

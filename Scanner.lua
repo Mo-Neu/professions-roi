@@ -74,6 +74,31 @@ function Scanner:GetScannedProfessionNames(professions)
   return names
 end
 
+-- Difficulty -----------------------------------------------------------------
+-- Stored as the classic API's names; unknown values stay nil.
+
+local DIFFICULTIES = { optimal = true, medium = true, easy = true, trivial = true }
+local MODERN_DIFFICULTY = { [0] = "optimal", [1] = "medium", [2] = "easy", [3] = "trivial" }
+
+local function ClassicDifficulty(kind)
+  if DIFFICULTIES[kind] then return kind end
+  return nil
+end
+
+-- Enum.TradeskillRelativeDifficulty when present, else 0..3.
+local function ModernDifficulty(value)
+  if value == nil then return nil end
+  local enum = Enum and Enum.TradeskillRelativeDifficulty
+  if enum then
+    if value == enum.Optimal then return "optimal" end
+    if value == enum.Medium then return "medium" end
+    if value == enum.Easy then return "easy" end
+    if value == enum.Trivial then return "trivial" end
+    return nil
+  end
+  return MODERN_DIFFICULTY[value]
+end
+
 -- Trade skill window --------------------------------------------------------
 
 local function TradeSkillName()
@@ -125,6 +150,7 @@ local function ScanModern(profName)
           qtyMax = schematic.quantityMax or schematic.quantityMin or 1,
           reagents = {},
           spellID = recipeID,
+          difficulty = ModernDifficulty(info.relativeDifficulty),
         }
         if C_TradeSkillUI.GetRecipeCooldown then
           local ok2, cd = pcall(C_TradeSkillUI.GetRecipeCooldown, recipeID)
@@ -185,6 +211,7 @@ local function ScanClassicTradeSkill(profName)
           qtyMin = minMade or 1,
           qtyMax = maxMade or minMade or 1,
           reagents = {},
+          difficulty = ClassicDifficulty(kind),
         }
         local recipeLink = GetTradeSkillRecipeLink and GetTradeSkillRecipeLink(i)
         rec.spellID = recipeLink and tonumber(recipeLink:match("enchant:(%d+)"))
@@ -241,6 +268,7 @@ local function ScanCraft(profName)
           qtyMin = 1,
           qtyMax = 1,
           reagents = {},
+          difficulty = ClassicDifficulty(kind),
         }
         for r = 1, (GetCraftNumReagents and GetCraftNumReagents(i) or 0) do
           local _, _, count = GetCraftReagentInfo(i, r)

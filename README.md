@@ -17,6 +17,7 @@ WoW Forever addon (client 1.60.1, interface 16001). Shows profit and ROI of prof
    - Reopening a window re-reads it and replaces that profession's list.
    - Unlearned recipes of a profession come from the bundled recipe catalog once the profession is scanned.
    - After updating from a version before character IDs, do this once on every character: earlier scans are dropped.
+   - After updating to the version with skill-up chevrons, reopen each profession window once: recipes scanned before have no difficulty, show no chevron and are hidden by Skill-ups only.
 2. Run an Auctionator full scan, or search your materials and products.
    - Check: the footer shows "Last full scan: …" and rows show cost and profit.
 3. Click a column header to sort. Click it again to reverse. Default: **Best**, highest first.
@@ -31,6 +32,7 @@ WoW Forever addon (client 1.60.1, interface 16001). Shows profit and ROI of prof
 - **Best**: the higher of AH and vendor profit; the sale location (`AH` / `Vendor`) stands left, the amount right.
 - **ROI**: best ÷ cost.
 - **Arrow button**: opens the profession window at the recipe. Works only out of combat.
+- **Skill-up chevron** (left of the recipe name, not the Arrow button): orange, yellow or green like the recipe's colour in the profession window; the row tooltip names the skill-up chance (high / medium / low). Grey recipes have none. Shown only on recipes the logged-in character knows; updated each time the profession window is read, also after each craft while it is open.
 - `?` = unknown (a price is missing). Unknown rows always sort last.
 
 Hover a row for the full breakdown. Click a row to open its detail panel (see below); click it again to close. Shift-click links the crafted item.
@@ -38,6 +40,7 @@ Hover a row for the full breakdown. Click a row to open its detail panel (see be
 - **Tabs** show each profession of the selected character with its skill level, e.g. `Tailoring (225/300)`.
 - **Learned only** (footer, default on, saved): off adds the unlearned recipes of every profession the selected character scanned. Unlearned rows have a grey name, a red Skill when above the selected character's skill, no arrow button, and a tooltip line with the required skill and source.
 - **Hide unprofitable** (footer, default off) hides recipes whose best profit is 0 or less. Recipes with unknown profit stay visible.
+- **Skill-ups only** (footer, default off, saved) lists only recipes with a skill-up chevron: known by the logged-in character and orange, yellow or green. Combines with the other filters, tabs, search and the selector; unlearned rows are always hidden.
 - **Cooldowns** (e.g. Mooncloth, transmutes): the recipe name turns red and shows the remaining time. Read from the profession window and the recipe's spell cooldown; refreshed every 30 s.
 
 ## Characters
@@ -47,7 +50,7 @@ Hover a row for the full breakdown. Click a row to open its detail panel (see be
 - **All characters**: one row per recipe across those characters. A recipe counts as learned if any of them knows it; the row tooltip names who (`Known by: …`). Tabs show every profession any of them scanned. Unlearned Skill is compared with the highest skill among them.
 - Characters of other realms or the other faction are not listed.
 - The selector resets to the logged-in character each time the window opens.
-- Arrow button and cooldowns appear only on recipes the logged-in character knows.
+- Arrow button, skill-up chevron and cooldowns appear only on recipes the logged-in character knows.
 - Characters are stored by character ID, so characters with the same first name stay apart and a rename keeps the data. A character with no professions left has its stored ones cleared when it opens the window.
 
 ## Detail panel
