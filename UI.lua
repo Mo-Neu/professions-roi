@@ -75,6 +75,13 @@ local function Money(v)
   return ns.FormatMoney(v)
 end
 
+-- Shared with Detail.lua.
+UI.SafeCreate = SafeCreate
+UI.SetTitle = SetTitle
+UI.SourceTag = SourceTag
+UI.SetSignedColor = SetSignedColor
+UI.Money = Money
+
 -- Public entry points ----------------------------------------------------------
 
 function UI:Toggle()
@@ -145,6 +152,7 @@ function UI:Build()
   end)
   f:SetScript("OnHide", function()
     if UI.ticker then UI.ticker:Cancel() UI.ticker = nil end
+    ns.Detail:Hide()
   end)
 
   local inset = f.Inset
@@ -379,12 +387,16 @@ local function CreateRow(parent, index)
     x = x + col.width
   end
 
-  -- Shift-click links the crafted item.
+  -- Shift-click links the crafted item; a plain click toggles the detail panel.
   row:SetScript("OnClick", function(self)
-    local link = self.data and self.data.recipe.outputLink
-    if link and IsModifiedClick and IsModifiedClick("CHATLINK") and ChatEdit_InsertLink then
-      ChatEdit_InsertLink(link)
+    if not self.data then return end
+    if IsModifiedClick and IsModifiedClick("CHATLINK") then
+      local link = self.data.recipe.outputLink
+      if link and ChatEdit_InsertLink then ChatEdit_InsertLink(link) end
+      return
     end
+    if IsModifierKeyDown and IsModifierKeyDown() then return end
+    ns.Detail:Toggle(self.data)
   end)
   row:SetScript("OnEnter", function(self) UI:ShowRowTooltip(self) end)
   row:SetScript("OnLeave", GameTooltip_Hide)
@@ -585,6 +597,7 @@ function UI:Refresh()
   self:UpdateHeaders()
   self:UpdateStatus()
   self:UpdateFooter()
+  ns.Detail:Refresh()
 end
 
 function UI:UpdateFooter()

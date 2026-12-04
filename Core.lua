@@ -18,7 +18,23 @@ local DEFAULTS = {
   learnedOnly = true,       -- list only learned recipes; off adds unlearned catalog recipes
   minimap = {},             -- LibDBIcon position
   chars = {},               -- ["Name-Realm"] = { professions = { [name] = { recipes = {...} } } }
+  listings = {},            -- ["Realm-Faction"] = { [itemID] = { time, levels } }, see Market.lua
 }
+
+local LISTINGS_MAX_AGE = 14 * 86400
+
+-- Drops listings reads older than 14 days and empty realm-faction tables.
+local function PruneListings(db)
+  local cutoff = time() - LISTINGS_MAX_AGE
+  for key, items in pairs(db.listings) do
+    if type(items) == "table" then
+      for itemID, entry in pairs(items) do
+        if type(entry) ~= "table" or (tonumber(entry.time) or 0) < cutoff then items[itemID] = nil end
+      end
+    end
+    if type(items) ~= "table" or next(items) == nil then db.listings[key] = nil end
+  end
+end
 
 local function CopyDefaults(src, dst)
   for k, v in pairs(src) do
@@ -175,6 +191,7 @@ ns.On("ADDON_LOADED", function(_, name)
 end)
 
 ns.On("PLAYER_LOGIN", function()
+  PruneListings(ns.db)
   ns.Scanner:UpdateProfessions()
   ns.Prices:RegisterAuctionatorCallback()
   ns.Minimap:Init()

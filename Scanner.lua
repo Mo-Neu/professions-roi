@@ -407,14 +407,23 @@ end
 
 -- Cooldowns -----------------------------------------------------------------------
 
+-- Some clients return cooldown numbers as secret values to tainted code; comparing them errors.
+local function IsSecret(v)
+  return issecretvalue ~= nil and issecretvalue(v)
+end
+
+-- start, duration as plain numbers, or nil (no cooldown or values unreadable).
 local function SpellCooldown(spellID)
+  local start, duration
   if C_Spell and C_Spell.GetSpellCooldown then
     local info = C_Spell.GetSpellCooldown(spellID)
-    if info then return info.startTime, info.duration end
-    return nil
+    if not info or info.isActive == false then return nil end
+    start, duration = info.startTime, info.duration
+  elseif GetSpellCooldown then
+    start, duration = GetSpellCooldown(spellID)
   end
-  if GetSpellCooldown then return GetSpellCooldown(spellID) end
-  return nil
+  if start == nil or duration == nil or IsSecret(start) or IsSecret(duration) then return nil end
+  return start, duration
 end
 
 -- Seconds until the recipe can be crafted again, or nil if ready.
@@ -425,9 +434,12 @@ function Scanner:GetCooldownRemaining(rec)
   if rec.cooldownEnds then remaining = rec.cooldownEnds - time() end
   if rec.spellID then
     local start, duration = SpellCooldown(rec.spellID)
-    -- Ignore the global cooldown.
-    if start and duration and start > 0 and duration > 2 then
-      remaining = math.max(remaining, start + duration - GetTime())
+    -- Ignore the global cooldown. pcall: last guard if a secret value slips past IsSecret.
+    if start then
+      local ok, left = pcall(function()
+        if start > 0 and duration > 2 then return start + duration - GetTime() end
+      end)
+      if ok and left then remaining = math.max(remaining, left) end
     end
   end
   if remaining > 0 then return remaining end

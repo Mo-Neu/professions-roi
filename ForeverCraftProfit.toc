@@ -17,6 +17,8 @@ Locale.lua
 Data\Recipes.lua
 Core.lua
 Prices.lua
+Market.lua
 Scanner.lua
 UI.lua
+Detail.lua
 Minimap.lua

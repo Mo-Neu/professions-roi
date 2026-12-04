@@ -32,12 +32,28 @@ WoW Forever addon (client 1.60.1, interface 16001). Shows profit and ROI of the 
 - **Arrow button**: opens the profession window at the recipe. Works only out of combat.
 - `?` = unknown (a price is missing). Unknown rows always sort last.
 
-Hover a row for the full breakdown. Shift-click links the crafted item.
+Hover a row for the full breakdown. Click a row to open its detail panel (see below); click it again to close. Shift-click links the crafted item.
 
 - **Tabs** show each profession with its skill level, e.g. `Tailoring (225/300)`.
 - **Learned only** (footer, default on, saved): off adds the unlearned recipes of every scanned profession. Unlearned rows have a grey name, a red Skill when above your current skill, no arrow button, and a tooltip line with the required skill and source.
 - **Hide unprofitable** (footer, default off) hides recipes whose best profit is 0 or less. Recipes with unknown profit stay visible.
 - **Cooldowns** (e.g. Mooncloth, transmutes): the recipe name turns red and shows the remaining time. Read from the profession window and the recipe's spell cooldown; refreshed every 30 s.
+
+## Detail panel
+
+Click a row: a panel opens next to the window for that recipe's crafted item. Clicking another row switches it; closing the main window closes it.
+
+- **Indicator**: `Sell`, `Hold` or `Unknown`, with one line per signal (✔ pass, ✘ fail, ? unknown):
+  - **ROI** ≥ 20% with AH as best sale location. Fails with "vendor pays more" when the vendor pays more.
+  - **Trend**: Auctionator's current lowest price ≥ median of the daily lowest prices of the last 7 history days. Unknown with fewer than 3 history days.
+  - **Competition**: ≤ 10 units listed by others at most 5% above the lowest price. Unknown without a listings read.
+  - `Sell` = ROI and trend known and every known signal passes; `Hold` = any known signal fails; else `Unknown`. `Sell` without a listings read notes that listings were not checked.
+  - Thresholds are fixed.
+- **Profit**: cost, AH sale price, AH fees, best profit with sale location, ROI. Same values as the row.
+- **Current listings**: price ladder per unit buyout (units, auctions, your own auctions marked `own`), total units, competition.
+  - Read with the auction house only while it is open: when the panel opens (unless the last read is under 60 s old) or on **Refresh listings**. Never in the background.
+  - Cached per realm and faction; away from the AH the panel shows the last read with its age. Reads older than 14 days are removed at login.
+- **Price history**: from Auctionator's price database, one bar per day (lowest price; thin blue bar = listed quantity), oldest left. Auctionator keeps 21 days by default. Hover a bar for date, lowest, highest and quantity.
 
 ## Fee model
 
@@ -62,7 +78,9 @@ Hover a row for the full breakdown. Shift-click links the crafted item.
 - Source shows only Trainer / Recipe item. Trainer skill requirements are server-side, so Skill is usually empty for trainer recipes.
 - Crafted intermediates (e.g. bars used in another recipe) are priced at AH or vendor price, not at their own craft cost.
 - Stale Auctionator prices are used as-is.
-- Auction quantity is not known; a high AH profit says nothing about how fast it sells.
+- History has entries only for days Auctionator scanned or searched the item. It uses an Auctionator internal; if that changes, the panel shows no history.
+- The addon's own listings reads replace the browse results shown in the AH window and share the query throttle with Auctionator.
+- Indicator thresholds are fixed. Real sales are not tracked; listed quantity says little about how fast an item sells.
 
 ## Libraries
 
