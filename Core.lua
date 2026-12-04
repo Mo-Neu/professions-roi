@@ -7,7 +7,7 @@ ns.CALLER_ID = "ForeverCraftProfit"
 local getMeta = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
 ns.VERSION = (getMeta and getMeta(ADDON, "Version")) or "2.0.0"
 
-local DB_VERSION = 2
+local DB_VERSION = 3
 
 -- Account-wide; recipes are keyed per character inside `chars`.
 local DEFAULTS = {
@@ -17,7 +17,7 @@ local DEFAULTS = {
   hideNoProfit = false,     -- hide rows whose best profit is <= 0
   learnedOnly = true,       -- list only learned recipes; off adds unlearned catalog recipes
   minimap = {},             -- LibDBIcon position
-  chars = {},               -- ["Name-Realm"] = { professions = { [name] = { recipes = {...} } } }
+  chars = {},               -- [guid] = { name, realm, faction, professions = { [name] = { recipes = {...} } } }
   listings = {},            -- ["Realm-Faction"] = { [itemID] = { time, levels } }, see Market.lua
 }
 
@@ -47,12 +47,15 @@ local function CopyDefaults(src, dst)
   end
 end
 
--- v1 kept settings and price history; v2 has neither. Cached recipes keep their shape.
+-- v2: chars were keyed by name and realm, which collided; drop them, keep the rest.
+-- v1 (or unknown): kept settings and price history that later versions lack; wipe all.
 local function Migrate(db)
   if db.version == DB_VERSION then return end
-  local chars = db.chars
-  wipe(db)
-  db.chars = type(chars) == "table" and chars or nil
+  if db.version == 2 then
+    db.chars = {}
+  else
+    wipe(db)
+  end
   db.version = DB_VERSION
 end
 
@@ -101,20 +104,55 @@ end
 
 -- Character ----------------------------------------------------------------
 
-function ns.CharKey()
-  local realm = (GetNormalizedRealmName and GetNormalizedRealmName()) or GetRealmName() or "?"
-  return (UnitName("player") or "?") .. "-" .. realm
+-- First non-empty realm name; GetNormalizedRealmName returns "" on some clients.
+local function RealmName()
+  local realm = GetNormalizedRealmName and GetNormalizedRealmName()
+  if realm == nil or realm == "" then realm = GetRealmName and GetRealmName() end
+  if realm == "" then return nil end
+  return realm
 end
 
+-- Character ID. Names collide on this client: UnitName returns only the first name.
+function ns.CharKey()
+  return UnitGUID("player")
+end
+
+local unsaved -- used while no ID is available, so nothing is stored under a bad key
+
+-- Logged-in character's entry; refreshes name, realm and faction.
 function ns.GetChar()
   local key = ns.CharKey()
-  local char = ns.db.chars[key]
-  if not char then
-    char = { professions = {} }
-    ns.db.chars[key] = char
+  local char
+  if key then
+    char = ns.db.chars[key]
+    if not char then
+      char = {}
+      ns.db.chars[key] = char
+    end
+  else
+    unsaved = unsaved or {}
+    char = unsaved
   end
+  char.name = GetUnitName("player", true) or char.name
+  char.realm = RealmName() or char.realm
+  char.faction = UnitFactionGroup("player") or char.faction
   char.professions = char.professions or {}
   return char
+end
+
+-- Characters on the logged-in character's realm and faction: logged-in first, rest by name.
+-- Entries: { key, name, char }.
+function ns.ListChars()
+  local me, myKey = ns.GetChar(), ns.CharKey()
+  local list = {}
+  for key, char in pairs(ns.db.chars) do
+    if key ~= myKey and type(char) == "table" and char.realm == me.realm and char.faction == me.faction then
+      table.insert(list, { key = key, name = char.name or "?", char = char })
+    end
+  end
+  table.sort(list, function(a, b) return a.name < b.name end)
+  table.insert(list, 1, { key = myKey, name = me.name or "?", char = me })
+  return list
 end
 
 -- Items ------------------------------------------------------------------

@@ -44,9 +44,10 @@ function Scanner:GetKnownProfessions()
 end
 
 -- Syncs the profession list; drops unlearned professions.
-function Scanner:UpdateProfessions()
+-- allowEmpty: an empty list clears all professions. Not at login, where the list may not be loaded yet.
+function Scanner:UpdateProfessions(allowEmpty)
   local known = self:GetKnownProfessions()
-  if #known == 0 then return end
+  if #known == 0 and not allowEmpty then return end
   local char = ns.GetChar()
   local seen = {}
   for _, p in ipairs(known) do
@@ -63,9 +64,10 @@ function Scanner:UpdateProfessions()
 end
 
 -- Sorted names of professions that have been scanned at least once.
-function Scanner:GetScannedProfessionNames()
+-- professions: defaults to the logged-in character's.
+function Scanner:GetScannedProfessionNames(professions)
   local names = {}
-  for name, prof in pairs(ns.GetChar().professions) do
+  for name, prof in pairs(professions or ns.GetChar().professions) do
     if prof.recipes then table.insert(names, name) end
   end
   table.sort(names)

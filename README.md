@@ -1,6 +1,6 @@
 # Forever Craft Profit
 
-WoW Forever addon (client 1.60.1, interface 16001). Shows profit and ROI of the current character's profession recipes, learned or not yet learned, priced with Auctionator.
+WoW Forever addon (client 1.60.1, interface 16001). Shows profit and ROI of profession recipes, learned or not yet learned, for the current character, another character of the same realm and faction, or all of them, priced with Auctionator.
 
 ## Install
 
@@ -16,6 +16,7 @@ WoW Forever addon (client 1.60.1, interface 16001). Shows profit and ROI of the 
    - Check: the profession appears as a tab at the bottom of the window.
    - Reopening a window re-reads it and replaces that profession's list.
    - Unlearned recipes of a profession come from the bundled recipe catalog once the profession is scanned.
+   - After updating from a version before character IDs, do this once on every character: earlier scans are dropped.
 2. Run an Auctionator full scan, or search your materials and products.
    - Check: the footer shows "Last full scan: …" and rows show cost and profit.
 3. Click a column header to sort. Click it again to reverse. Default: **Best**, highest first.
@@ -34,10 +35,20 @@ WoW Forever addon (client 1.60.1, interface 16001). Shows profit and ROI of the 
 
 Hover a row for the full breakdown. Click a row to open its detail panel (see below); click it again to close. Shift-click links the crafted item.
 
-- **Tabs** show each profession with its skill level, e.g. `Tailoring (225/300)`.
-- **Learned only** (footer, default on, saved): off adds the unlearned recipes of every scanned profession. Unlearned rows have a grey name, a red Skill when above your current skill, no arrow button, and a tooltip line with the required skill and source.
+- **Tabs** show each profession of the selected character with its skill level, e.g. `Tailoring (225/300)`.
+- **Learned only** (footer, default on, saved): off adds the unlearned recipes of every profession the selected character scanned. Unlearned rows have a grey name, a red Skill when above the selected character's skill, no arrow button, and a tooltip line with the required skill and source.
 - **Hide unprofitable** (footer, default off) hides recipes whose best profit is 0 or less. Recipes with unknown profit stay visible.
 - **Cooldowns** (e.g. Mooncloth, transmutes): the recipe name turns red and shows the remaining time. Read from the profession window and the recipe's spell cooldown; refreshed every 30 s.
+
+## Characters
+
+- The selector right of the search box lists every character with saved data on your current realm and faction, plus **All characters**. Your logged-in character is marked `(you)`.
+- Selecting a character shows its professions and recipes: tabs, list and Learned only follow it.
+- **All characters**: one row per recipe across those characters. A recipe counts as learned if any of them knows it; the row tooltip names who (`Known by: …`). Tabs show every profession any of them scanned. Unlearned Skill is compared with the highest skill among them.
+- Characters of other realms or the other faction are not listed.
+- The selector resets to the logged-in character each time the window opens.
+- Arrow button and cooldowns appear only on recipes the logged-in character knows.
+- Characters are stored by character ID, so characters with the same first name stay apart and a rename keeps the data. A character with no professions left has its stored ones cleared when it opens the window.
 
 ## Detail panel
 
@@ -73,6 +84,7 @@ Click a row: a panel opens next to the window for that recipe's crafted item. Cl
 ## Limits
 
 - Untested in game. Report Lua errors with BugSack or `/console scriptErrors 1`.
+- The update to character IDs dropped all saved scans once; settings and listings were kept. A server transfer gives a new ID, so the character starts empty again.
 - Only recipes that create an item are listed. Enchants on gear are skipped.
 - The recipe catalog (`Data/Recipes.lua`) comes from client data of build 1.60.1.71139. Recipes the server adds without client data are missing from it; learned ones still show. After a client patch, regenerate it: export the DB2 tables listed in `tools/gen-recipes.js` as CSV (e.g. from wago.tools) and run `node tools/gen-recipes.js <csv-dir>`.
 - Source shows only Trainer / Recipe item. Trainer skill requirements are server-side, so Skill is usually empty for trainer recipes.

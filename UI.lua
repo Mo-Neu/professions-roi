@@ -145,7 +145,9 @@ function UI:Build()
   table.insert(UISpecialFrames, f:GetName())
   f:Hide()
   f:SetScript("OnShow", function()
-    ns.Scanner:UpdateProfessions()
+    UI.charSel = ns.CharKey() -- always starts on the logged-in character; not saved
+    UI.offset = 0
+    ns.Scanner:UpdateProfessions(true)
     UI:Refresh()
     -- Keeps cooldown countdowns current while the window is open.
     UI.ticker = C_Timer.NewTicker(COOLDOWN_REFRESH, function() UI:RenderRows() end)
@@ -174,8 +176,104 @@ function UI:Build()
     UI:Refresh()
   end)
 
+  self:BuildSelector(f, search)
   self:BuildTable(inset)
   self:BuildFooter(f)
+end
+
+-- Character selector -------------------------------------------------------------
+
+-- Selector entries: realm-and-faction characters, then All.
+local function SelectorEntries()
+  local entries, myKey = {}, ns.CharKey()
+  for _, c in ipairs(ns.ListChars()) do
+    local label = c.name
+    if c.key == myKey then label = label .. " |cff808080" .. L["(you)"] .. "|r" end
+    table.insert(entries, { key = c.key, label = label })
+  end
+  table.insert(entries, { key = "all", label = L["All characters"] })
+  return entries
+end
+
+function UI:SelectChar(key)
+  self.charSel = key
+  self.offset = 0
+  self:Refresh()
+end
+
+-- Dropdown right of the search box; a cycling button when the dropdown template is missing.
+function UI:BuildSelector(f, search)
+  local dd, tmpl = SafeCreate("Frame", "ForeverCraftProfitCharDropDown", f, { "UIDropDownMenuTemplate" })
+  if tmpl and UIDropDownMenu_Initialize and UIDropDownMenu_CreateInfo and UIDropDownMenu_AddButton then
+    dd:SetPoint("LEFT", search, "RIGHT", 0, -2)
+    if UIDropDownMenu_SetWidth then UIDropDownMenu_SetWidth(dd, 170) end
+    UIDropDownMenu_Initialize(dd, function()
+      for _, e in ipairs(SelectorEntries()) do
+        local info = UIDropDownMenu_CreateInfo()
+        info.text = e.label
+        info.checked = (e.key == UI.charSel)
+        info.func = function() UI:SelectChar(e.key) end
+        UIDropDownMenu_AddButton(info)
+      end
+    end)
+    self.charDropDown = dd
+    return
+  end
+  dd:Hide()
+  local btn = SafeCreate("Button", nil, f, { "UIPanelButtonTemplate" })
+  btn:SetSize(180, 22)
+  btn:SetPoint("LEFT", search, "RIGHT", 12, 0)
+  btn:SetScript("OnClick", function()
+    local entries, nextIndex = SelectorEntries(), 1
+    for i, e in ipairs(entries) do
+      if e.key == UI.charSel then nextIndex = (i % #entries) + 1 end
+    end
+    UI:SelectChar(entries[nextIndex].key)
+  end)
+  self.charButton = btn
+end
+
+function UI:UpdateSelector()
+  local label
+  for _, e in ipairs(SelectorEntries()) do
+    if e.key == self.charSel then label = e.label end
+  end
+  label = label or "?"
+  if self.charDropDown and UIDropDownMenu_SetText then UIDropDownMenu_SetText(self.charDropDown, label) end
+  if self.charButton then self.charButton:SetText(label) end
+end
+
+-- Professions of the selection: { [profName] = prof }.
+-- One character: its own table, so the MatchCatalog cache keeps working.
+-- All: merged per profession across ListChars: max skill and max, recipes united by id
+-- (first character wins, so the logged-in one's recipe), knownBy[recipeId] = { names }.
+function UI:SelectedProfessions()
+  if self.charSel ~= "all" then
+    local char = self.charSel and ns.db.chars[self.charSel]
+    if self.charSel == ns.CharKey() or not char then char = ns.GetChar() end
+    return char.professions or {}
+  end
+  local merged = {}
+  for _, c in ipairs(ns.ListChars()) do
+    for profName, prof in pairs(c.char.professions or {}) do
+      local m = merged[profName]
+      if not m then
+        m = { name = profName, knownBy = {} }
+        merged[profName] = m
+      end
+      if prof.skill and (not m.skill or prof.skill > m.skill) then m.skill = prof.skill end
+      if prof.max and (not m.max or prof.max > m.max) then m.max = prof.max end
+      if prof.recipes then
+        m.recipes = m.recipes or {}
+        for id, rec in pairs(prof.recipes) do
+          if not m.recipes[id] then m.recipes[id] = rec end
+          m.knownBy[id] = m.knownBy[id] or {}
+          table.insert(m.knownBy[id], c.name)
+        end
+      end
+    end
+  end
+  return merged
 end
 
 local function Tooltip(frame, title, text)
@@ -480,8 +578,8 @@ function UI:UpdateTabs()
   local f = self.frame
   local current = 1
   local entries = { { label = L["All"] } }
-  local professions = ns.GetChar().professions
-  for _, name in ipairs(ns.Scanner:GetScannedProfessionNames()) do
+  local professions = self.view
+  for _, name in ipairs(ns.Scanner:GetScannedProfessionNames(professions)) do
     local prof = professions[name]
     local label = name
     if prof.skill then
@@ -535,6 +633,10 @@ function UI:AddRow(rec, profName, prof, entry)
   row.profession = profName
   row.profSkill = prof.skill
   row.unlearned = rec.unlearned
+  -- Logged-in character's own recipe: open button and cooldown apply only to these rows.
+  local own = not rec.unlearned and self.ownProfs[profName]
+  row.own = own and own.recipes and own.recipes[rec.id] or nil
+  row.knownBy = prof.knownBy and prof.knownBy[rec.id]
   if entry then
     row.skill = entry.skill
     row.src = entry.src
@@ -547,7 +649,8 @@ end
 function UI:BuildRows()
   wipe(self.rows)
   local showUnlearned = not ns.db.learnedOnly
-  for profName, prof in pairs(ns.GetChar().professions) do
+  self.ownProfs = ns.GetChar().professions
+  for profName, prof in pairs(self.view) do
     if prof.recipes and (not self.profession or self.profession == profName) then
       local match = ns.Scanner:MatchCatalog(profName, prof)
       for _, rec in pairs(prof.recipes) do
@@ -586,6 +689,8 @@ end
 
 function UI:Refresh()
   if not self.frame or not self.frame:IsShown() then return end
+  self.view = self:SelectedProfessions()
+  self:UpdateSelector()
   self:UpdateTabs()
   self:BuildRows()
   local maxOffset = math.max(0, #self.rows - NUM_ROWS)
@@ -626,7 +731,7 @@ function UI:RenderRows()
       local name = data.name
       if data.qty and data.qty ~= 1 then name = name .. string.format(" |cff808080x%g|r", data.qty) end
       local c = row.cells
-      local cd = not data.unlearned and ns.Scanner:GetCooldownRemaining(data.recipe)
+      local cd = data.own and ns.Scanner:GetCooldownRemaining(data.own)
       if cd then
         c.name:SetText(name .. "  |cffff8080" .. ns.FormatDuration(cd) .. "|r")
         c.name:SetTextColor(1, 0.3, 0.3)
@@ -637,7 +742,7 @@ function UI:RenderRows()
         c.name:SetText(name)
         c.name:SetTextColor(1, 1, 1)
       end
-      if data.unlearned then row.openButton:Hide() else row.openButton:Show() end
+      if data.own then row.openButton:Show() else row.openButton:Hide() end
 
       c.skill:SetText(data.skill and tostring(data.skill) or "")
       if data.unlearned and data.skill and data.profSkill and data.skill > data.profSkill then
@@ -673,7 +778,7 @@ function UI:RenderRows()
   end
 
   if #self.rows == 0 then
-    if #ns.Scanner:GetScannedProfessionNames() > 0 then
+    if #ns.Scanner:GetScannedProfessionNames(self.view) > 0 then
       self.emptyText:SetText(L["No recipe matches the filters."])
     else
       self.emptyText:SetText(L["Open each profession window once. The addon then lists its recipes, learned and unlearned."])
@@ -699,7 +804,10 @@ function UI:ShowRowTooltip(row)
       GameTooltip:AddLine(string.format(L["Learnable from %s"], from), 0.8, 0.8, 0.8)
     end
   end
-  local cd = not data.unlearned and ns.Scanner:GetCooldownRemaining(data.recipe)
+  if data.knownBy then
+    GameTooltip:AddLine(string.format(L["Known by: %s"], table.concat(data.knownBy, ", ")), 0.7, 0.85, 1, true)
+  end
+  local cd = data.own and ns.Scanner:GetCooldownRemaining(data.own)
   if cd then
     GameTooltip:AddLine(string.format(L["Cooldown: %s"], ns.FormatDuration(cd)), 1, 0.3, 0.3)
   end
